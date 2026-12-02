@@ -30,7 +30,7 @@
   .lista li:last-child { border-bottom:0; }
   .lista li:hover, .lista li.act { background:#f6efd2; }
   .lista li.none { color:var(--muted); cursor:default; font-size:15px; background:#fff; }
-  #nombreBuscar.ok { border-color:var(--ok); background:#f1faf3; font-weight:700; }
+  #nombreBuscar.ok, #eventoBuscar.ok { border-color:var(--ok); background:#f1faf3; font-weight:700; }
   select, input[type=date], input[type=text], textarea { width:100%; min-height:54px; padding:12px; font-size:17px; border:1.5px solid var(--line); border-radius:10px; background:#fff; font-family:inherit; color:#16130a; }
   select:focus, input:focus, textarea:focus { outline:3px solid rgba(201,162,39,.45); border-color:var(--gold); }
   select:disabled { background:#f3f0e6; color:#999; }
@@ -158,7 +158,11 @@
 
     <div class="card row" id="rowEvento">
       <div class="q req">NOMBRE DEL EVENTO</div>
-      <select id="evento"></select>
+      <div class="combo ev" id="comboEvento">
+        <input type="text" id="eventoBuscar" placeholder="Primero elige el tipo de servicio" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" disabled>
+        <ul class="lista" id="eventoLista"></ul>
+        <select id="evento" style="display:none" tabindex="-1" aria-hidden="true"></select>
+      </div>
     </div>
 
     <div class="card" id="cardNombre">
@@ -418,7 +422,7 @@
     if (q && ex.length === 1) setNombre(ex[0]);
   });
   document.addEventListener('click', function (e) {
-    if (!e.target.closest('.combo')) $('nombreLista').style.display = 'none';
+    if (!e.target.closest('.combo:not(.ev)')) $('nombreLista').style.display = 'none';
   });
 
   function cargarNombres() {
@@ -431,7 +435,81 @@
     inp.placeholder = 'Escribe tu nombre para buscar…'; inp.disabled = false;
   }
 
-  function cargarEventos() {
+  
+  /* ---------- Buscador de evento (mismo estilo que el de nombre) ---------- */
+  function eventoItems() {
+    return Array.prototype.slice.call($('evento').options).filter(function (o) { return o.value; }).map(function (o) { return o.value; });
+  }
+  function eventoRefrescar(conservarTexto) {
+    var sel = $('evento'), inp = $('eventoBuscar');
+    inp.disabled = sel.disabled;
+    if (!(conservarTexto && document.activeElement === inp)) {
+      inp.value = sel.value || '';
+      inp.classList.toggle('ok', !!sel.value);
+      $('eventoLista').style.display = 'none';
+    } else if ($('eventoLista').style.display === 'block') {
+      eventoMostrar(inp.value); // la lista abierta se actualiza con los eventos nuevos
+    }
+    inp.placeholder = sel.disabled ? (sel.options[0] ? sel.options[0].text : '') : 'Escribe para buscar el evento…';
+  }
+  function setEvento(v) {
+    var sel = $('evento');
+    sel.value = v || '';
+    if (sel.value !== (v || '')) sel.value = '';
+    eventoRefrescar();
+  }
+  function eventoMostrar(q) {
+    var ul = $('eventoLista'), partes = plano(q || '').split(' ').filter(Boolean);
+    var todos = eventoItems().filter(function (n) {
+      var p = plano(n);
+      return partes.every(function (w) { return p.indexOf(w) >= 0; });
+    }), res = todos.slice(0, 40);
+    ul.innerHTML = res.length
+      ? res.map(function (n) { return '<li data-v="' + esc(n) + '">' + esc(n) + '</li>'; }).join('') +
+        (todos.length > res.length ? '<li class="none">Hay ' + (todos.length - res.length) + ' más. Sigue escribiendo para filtrar.</li>' : '')
+      : '<li class="none">No aparece. Revisa cómo lo escribes o avisa al administrador.</li>';
+    ul.style.display = 'block';
+  }
+  $('eventoBuscar').addEventListener('focus', function () {
+    if (this.disabled) return;
+    if ($('evento').value) this.select();
+    eventoMostrar('');
+  });
+  $('eventoBuscar').addEventListener('input', function () {
+    $('evento').value = ''; this.classList.remove('ok'); eventoMostrar(this.value);
+  });
+  $('eventoBuscar').addEventListener('keydown', function (e) {
+    var ul = $('eventoLista'), items = ul.querySelectorAll('li[data-v]');
+    if (e.key === 'Escape') { ul.style.display = 'none'; return; }
+    if (!items.length || ul.style.display === 'none') return;
+    var act = ul.querySelector('li.act'), idx = act ? Array.prototype.indexOf.call(items, act) : -1;
+    if (e.key === 'ArrowDown') { e.preventDefault(); idx = Math.min(idx + 1, items.length - 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); idx = Math.max(idx - 1, 0); }
+    else if (e.key === 'Enter') { e.preventDefault(); setEvento(items[idx >= 0 ? idx : 0].getAttribute('data-v')); this.blur(); return; }
+    else return;
+    Array.prototype.forEach.call(items, function (li, i) { li.classList.toggle('act', i === idx); });
+    items[idx].scrollIntoView({ block: 'nearest' });
+  });
+  $('eventoLista').addEventListener('click', function (e) {
+    var li = e.target.closest('li[data-v]');
+    if (li) { setEvento(li.getAttribute('data-v')); $('eventoBuscar').blur(); }
+  });
+  $('eventoBuscar').addEventListener('change', function () {
+    // Si escribió el nombre completo y exacto (sin tocar la lista), se acepta
+    if ($('evento').value) return;
+    var q = plano(this.value), ex = eventoItems().filter(function (n) { return plano(n) === q; });
+    if (q && ex.length === 1) setEvento(ex[0]);
+  });
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('#comboEvento')) {
+      $('eventoLista').style.display = 'none';
+      // si dejó texto sin elegir de la lista, se limpia para que no parezca elegido
+      if (!$('evento').value) $('eventoBuscar').value = '';
+    }
+  });
+
+  function cargarEventos() { cargarEventosBase(); eventoRefrescar(); }
+  function cargarEventosBase() {
     var lista = S.tipo === 'FIJO' ? L.eventosFijos : (S.tipo === 'EVENTO' ? L.eventos : []);
     var sel = $('evento');
     if (!S.tipo) { sel.innerHTML = '<option value="">Primero elige el tipo de servicio</option>'; sel.disabled = true; return; }
@@ -459,7 +537,7 @@
   function validar() {
     $('msg').classList.remove('show');
     if (!S.tipo) return error('Elige el tipo de servicio.', 'tipo'), false;
-    if (!$('evento').value) return error('Elige el nombre del evento.', 'evento'), false;
+    if (!$('evento').value) return error('Elige el nombre del evento.', 'eventoBuscar'), false;
     if (!$('nombre').value) return error('Escribe tu nombre y toca tu nombre en la lista que aparece.', 'nombreBuscar'), false;
     var ints = [];
     for (var i = 0; i < S.turnos.length; i++) {
@@ -643,7 +721,7 @@
     if (u) {
       var tb = document.querySelector('#tipo button[data-v="' + u.tipo + '"]');
       if (tb) tb.click();
-      if (!$('evento').disabled) $('evento').value = u.evento || '';
+      if (!$('evento').disabled) setEvento(u.evento || '');
       if (NOMBRES.indexOf(u.nombre) >= 0) setNombre(u.nombre);
       S.turnos[0].fecha = u.fecha; renderTurnos();
     }
@@ -687,7 +765,7 @@
     document.querySelectorAll('#tipo button').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-v') === d.tipo); });
     $('rowEvento').classList.add('show');
     cargarEventos(); cargarNombres();
-    if (!$('evento').disabled) $('evento').value = d.evento || '';
+    if (!$('evento').disabled) setEvento(d.evento || '');
     if (NOMBRES.indexOf(d.nombre) >= 0) setNombre(d.nombre);
     if (L.servicios.indexOf(d.servicio) >= 0) { S.servicio = d.servicio; marcarChips($('servicio'), d.servicio); }
     if (d.cargo && L.cargos.indexOf(d.cargo) >= 0) { S.cargo = d.cargo; marcarChips($('cargo'), d.cargo); }
@@ -866,7 +944,14 @@
       if (!iniciado) { iniciar(l); return; }
       // ya mostrado con la copia local: solo se refrescan las listas sin tocar lo que la persona ya escribió
       L = l;
-      if (S.tipo) NOMBRES = (S.tipo === 'EVENTO' ? L.personalEventos : L.fijos).slice();
+      if (S.tipo) {
+        NOMBRES = (S.tipo === 'EVENTO' ? L.personalEventos : L.fijos).slice();
+        // eventos al día sin perder lo elegido ni lo que la persona está escribiendo
+        var evSel = $('evento').value;
+        cargarEventosBase();
+        if (evSel) setEvento(evSel);
+        eventoRefrescar(true);
+      }
       var sv = S.servicio, cg = S.cargo;
       chips($('servicio'), L.servicios, 'servicio', false);
       chips($('cargo'), L.cargos, 'cargo', true);

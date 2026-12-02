@@ -29,8 +29,9 @@
   .combo { position:relative; }
   .lista { list-style:none; margin:8px 0 0; padding:0; border:1.5px solid var(--gold); border-radius:12px; max-height:260px; overflow:auto; display:none; background:#fff; }
   .lista li { padding:14px; border-bottom:1px solid #f0e9d2; cursor:pointer; }
+  .lista li:hover, .lista li.act { background:#f6efd2; }
   .lista li.none { color:var(--muted); cursor:default; font-size:15px; }
-  #nombreBuscar.ok { border-color:var(--ok); background:#f1faf3; font-weight:700; }
+  #nombreBuscar.ok, #eventoBuscar.ok { border-color:var(--ok); background:#f1faf3; font-weight:700; }
   .btn { width:100%; min-height:72px; font-size:22px; font-weight:800; letter-spacing:1px; border:0; border-radius:14px; cursor:pointer; color:#111; background:linear-gradient(180deg,#eed36f,#c9a227); }
   .btn.stop { background:linear-gradient(180deg,#e25b5b,#b71c1c); color:#fff; }
   .btn.small { min-height:48px; font-size:16px; background:#fff; border:2px solid var(--line); color:#111; font-weight:700; }
@@ -109,7 +110,11 @@
     <div id="panelInicio" style="display:none">
       <div class="card">
         <div class="q">EVENTO / LUGAR</div>
-        <select id="evento"></select>
+        <div class="combo ev" id="comboEvento">
+        <input type="text" id="eventoBuscar" placeholder="Primero elige el tipo de servicio" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" disabled>
+        <ul class="lista" id="eventoLista"></ul>
+        <select id="evento" style="display:none" tabindex="-1" aria-hidden="true"></select>
+      </div>
       </div>
       <div class="card">
         <div class="q">SERVICIO A REALIZAR</div>
@@ -226,9 +231,83 @@
     inp.placeholder = lista.length ? 'Escribe tu nombre para buscar…' : 'No hay personal en esta lista';
     var sel = $('evento');
     sel.innerHTML = '<option value="">Elige el evento…</option>' + ev.map(function (v) { return '<option>' + esc(v) + '</option>'; }).join('');
+    eventoRefrescar();
     panel('');
   }
   document.querySelectorAll('#tipo button').forEach(function (b) { b.onclick = function () { cargarTipo(b.getAttribute('data-v')); }; });
+
+
+  /* ---------- Buscador de evento (mismo estilo que el de nombre) ---------- */
+  function eventoItems() {
+    return Array.prototype.slice.call($('evento').options).filter(function (o) { return o.value; }).map(function (o) { return o.value; });
+  }
+  function eventoRefrescar(conservarTexto) {
+    var sel = $('evento'), inp = $('eventoBuscar');
+    inp.disabled = sel.disabled;
+    if (!(conservarTexto && document.activeElement === inp)) {
+      inp.value = sel.value || '';
+      inp.classList.toggle('ok', !!sel.value);
+      $('eventoLista').style.display = 'none';
+    } else if ($('eventoLista').style.display === 'block') {
+      eventoMostrar(inp.value); // la lista abierta se actualiza con los eventos nuevos
+    }
+    inp.placeholder = sel.disabled ? (sel.options[0] ? sel.options[0].text : '') : 'Escribe para buscar el evento…';
+  }
+  function setEvento(v) {
+    var sel = $('evento');
+    sel.value = v || '';
+    if (sel.value !== (v || '')) sel.value = '';
+    eventoRefrescar();
+  }
+  function eventoMostrar(q) {
+    var ul = $('eventoLista'), partes = plano(q || '').split(' ').filter(Boolean);
+    var todos = eventoItems().filter(function (n) {
+      var p = plano(n);
+      return partes.every(function (w) { return p.indexOf(w) >= 0; });
+    }), res = todos.slice(0, 40);
+    ul.innerHTML = res.length
+      ? res.map(function (n) { return '<li data-v="' + esc(n) + '">' + esc(n) + '</li>'; }).join('') +
+        (todos.length > res.length ? '<li class="none">Hay ' + (todos.length - res.length) + ' más. Sigue escribiendo para filtrar.</li>' : '')
+      : '<li class="none">No aparece. Revisa cómo lo escribes o avisa al administrador.</li>';
+    ul.style.display = 'block';
+  }
+  $('eventoBuscar').addEventListener('focus', function () {
+    if (this.disabled) return;
+    if ($('evento').value) this.select();
+    eventoMostrar('');
+  });
+  $('eventoBuscar').addEventListener('input', function () {
+    $('evento').value = ''; this.classList.remove('ok'); eventoMostrar(this.value);
+  });
+  $('eventoBuscar').addEventListener('keydown', function (e) {
+    var ul = $('eventoLista'), items = ul.querySelectorAll('li[data-v]');
+    if (e.key === 'Escape') { ul.style.display = 'none'; return; }
+    if (!items.length || ul.style.display === 'none') return;
+    var act = ul.querySelector('li.act'), idx = act ? Array.prototype.indexOf.call(items, act) : -1;
+    if (e.key === 'ArrowDown') { e.preventDefault(); idx = Math.min(idx + 1, items.length - 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); idx = Math.max(idx - 1, 0); }
+    else if (e.key === 'Enter') { e.preventDefault(); setEvento(items[idx >= 0 ? idx : 0].getAttribute('data-v')); this.blur(); return; }
+    else return;
+    Array.prototype.forEach.call(items, function (li, i) { li.classList.toggle('act', i === idx); });
+    items[idx].scrollIntoView({ block: 'nearest' });
+  });
+  $('eventoLista').addEventListener('click', function (e) {
+    var li = e.target.closest('li[data-v]');
+    if (li) { setEvento(li.getAttribute('data-v')); $('eventoBuscar').blur(); }
+  });
+  $('eventoBuscar').addEventListener('change', function () {
+    // Si escribió el nombre completo y exacto (sin tocar la lista), se acepta
+    if ($('evento').value) return;
+    var q = plano(this.value), ex = eventoItems().filter(function (n) { return plano(n) === q; });
+    if (q && ex.length === 1) setEvento(ex[0]);
+  });
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('#comboEvento')) {
+      $('eventoLista').style.display = 'none';
+      // si dejó texto sin elegir de la lista, se limpia para que no parezca elegido
+      if (!$('evento').value) $('eventoBuscar').value = '';
+    }
+  });
 
   function elegirNombre(v, silencioso) {
     S.nombre = v; $('nombreBuscar').value = v; $('nombreBuscar').classList.add('ok'); $('nombreLista').style.display = 'none';
@@ -385,7 +464,7 @@
 
   $('nuevo').onclick = function () {
     chips($('servicio'), L.servicios, 'servicio', false); chips($('cargo'), L.cargos, 'cargo', true);
-    $('evento').value = ''; consultar();
+    setEvento(''); consultar();
   };
 
   /* ---------- Calendario de días trabajados ----------
@@ -501,6 +580,7 @@
           var selEvento = $('evento').value, sel = $('evento');
           sel.innerHTML = '<option value="">Elige el evento…</option>' + ev.map(function (v) { return '<option>' + esc(v) + '</option>'; }).join('');
           if (ev.indexOf(selEvento) >= 0) sel.value = selEvento;
+          eventoRefrescar(true);
         }
         chips($('servicio'), L.servicios, 'servicio', false);
         if (S.servicio && L.servicios.indexOf(S.servicio) >= 0) {
