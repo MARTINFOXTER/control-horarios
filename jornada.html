@@ -78,6 +78,10 @@
   .mhBar.extra i { background:linear-gradient(90deg,#c9a227,#d9822b); }
   .mhOk { color:var(--ok); } .mhExtra { color:#c0611b; }
   .link { background:none; border:0; color:var(--muted); text-decoration:underline; font-size:14px; padding:12px; cursor:pointer; width:100%; }
+  .quienBar { display:none; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; background:#fff; border:1px solid #e3dac0; border-radius:14px; padding:10px 12px 10px 16px; margin-bottom:12px; font-size:15px; }
+  .quienBar span { min-width:0; overflow-wrap:anywhere; }
+  .quienBar button { background:#fff; border:1.5px solid var(--line); color:var(--muted); border-radius:999px; padding:8px 14px; min-height:40px; font-size:14px; font-weight:700; cursor:pointer; white-space:nowrap; }
+  .quienBar button:disabled { opacity:.45; cursor:default; }
   a.back { display:block; text-align:center; font-size:13px; color:#9b9378; margin-top:20px; }
 </style>
 </head>
@@ -107,10 +111,17 @@
           <input type="text" id="nombreBuscar" placeholder="Primero elige el tipo de servicio" autocomplete="off" autocapitalize="words" spellcheck="false" disabled>
           <ul class="lista" id="nombreLista"></ul>
         </div>
+        <div class="note" id="notaCambio" style="display:none; margin-top:8px"></div>
       </div>
     </div>
 
     <div id="consultando" class="center" style="display:none">Consultando tu jornada…</div>
+
+    <!-- Persona de la jornada en curso, con opción de consultar a otra persona en este móvil -->
+    <div class="quienBar" id="quienBar">
+      <span>Jornada de <b id="quienNombre"></b></span>
+      <button type="button" id="btnOtraPersona">👤 Ver otra persona</button>
+    </div>
 
     <!-- Mis horas del mes (se ve al iniciar y durante la jornada) -->
     <div class="card mh" id="misHoras" style="display:none">
@@ -220,6 +231,7 @@
   function panel(cual) {
     ['consultando', 'panelInicio', 'panelActiva', 'ok', 'panelCalendario'].forEach(function (p) { $(p).style.display = (p === cual ? 'block' : 'none'); });
     $('quien').style.display = (cual === 'ok' || cual === 'panelActiva' || cual === 'panelCalendario') ? 'none' : 'block';
+    $('quienBar').style.display = cual === 'panelActiva' ? 'flex' : 'none';
     if (cual !== 'panelActiva' && tick) { clearInterval(tick); tick = null; }
     S.panel = cual;
     pintarMisHoras();
@@ -316,6 +328,7 @@
 
   function elegirNombre(v, silencioso) {
     S.nombre = v; $('nombreBuscar').value = v; $('nombreBuscar').classList.add('ok'); $('nombreLista').style.display = 'none';
+    $('notaCambio').style.display = 'none';
     try { localStorage.setItem(KEY, JSON.stringify({ tipo: S.tipo, nombre: v })); } catch (e) {}
     consultar();
   }
@@ -336,11 +349,13 @@
 
   /* ---------- Estado de la jornada ---------- */
   function consultar() {
+    var nombre = S.nombre;
     msg(''); panel('consultando');
+    // Si mientras tanto se eligió a otra persona, esta respuesta ya no vale (no se pinta lo de otro)
     google.script.run
-      .withSuccessHandler(function (r) { mostrar(r); })
-      .withFailureHandler(function (e) { panel(''); msg(limpiarErr(e)); })
-      .estadoJornada(S.nombre);
+      .withSuccessHandler(function (r) { if (S.nombre !== nombre) return; mostrar(r); })
+      .withFailureHandler(function (e) { if (S.nombre !== nombre) return; panel(''); msg(limpiarErr(e)); })
+      .estadoJornada(nombre);
   }
 
   function mostrar(r) {
@@ -348,6 +363,7 @@
     cargarMisHoras();
     if (!r.abierta) { S.jor = null; panel('panelInicio'); return; }
     var j = r.jornada; S.jor = j;
+    $('quienNombre').textContent = j.nombre || S.nombre;
     $('iniHora').textContent = j.inicioTxt;
     $('detalle').innerHTML =
       '<div class="r"><span>Nombre</span><b>' + esc(j.nombre) + '</b></div>' +
@@ -383,7 +399,7 @@
 
   function colaMsg(t) { var e = $('colaMsg'); if (!t) { e.classList.remove('show'); return; } e.textContent = t; e.classList.add('show'); }
   function botonesAccion(deshabilitar) {
-    ['btnIniciar', 'btnFinalizar', 'btnCancelar'].forEach(function (id) { var b = $(id); if (b) b.disabled = deshabilitar; });
+    ['btnIniciar', 'btnFinalizar', 'btnCancelar', 'btnOtraPersona'].forEach(function (id) { var b = $(id); if (b) b.disabled = deshabilitar; });
   }
 
   function procesarCola() {
@@ -497,6 +513,26 @@
     $('evento').value = ''; consultar();
   };
 
+  /* ---------- Ver otra persona ----------
+     Desde la pantalla del cronómetro se vuelve al buscador para consultar a otra persona.
+     Solo cambia lo que se ve en ESTE móvil: la jornada sigue abierta en el servidor (el cronómetro
+     se calcula con su hora de inicio), así que no se finaliza, no se cancela y no se pierde nada.
+     El móvil deja de recordar a esa persona para no volver a abrir su pantalla al recargar
+     (se queda el tipo FIJO/EVENTO elegido). Mientras se está enviando algo, el botón espera. */
+  $('btnOtraPersona').onclick = function () {
+    if (procesandoCola || leerCola().length) { msg('Espera un momento: se está enviando una acción. Cuando termine podrás ver otra persona.'); return; }
+    var antes = (S.jor && S.jor.nombre) || S.nombre;
+    S.jor = null; S.servicio = ''; S.cargo = '';
+    chips($('servicio'), L.servicios, 'servicio', false); chips($('cargo'), L.cargos, 'cargo', true);
+    msg('');
+    cargarTipo(S.tipo); // vacía el nombre y muestra el buscador (sin ninguna pantalla debajo)
+    try { localStorage.setItem(KEY, JSON.stringify({ tipo: S.tipo, nombre: '' })); } catch (e) {}
+    var n = $('notaCambio');
+    n.textContent = 'La jornada de ' + antes + ' sigue en marcha. Para volver a verla, elige su nombre.';
+    n.style.display = 'block';
+    window.scrollTo(0, 0);
+  };
+
   /* ---------- Calendario de días trabajados ----------
      Usa consultarServicios(), que ya existe en el servidor para el aviso "tus servicios":
      devuelve un mapa {fecha: [cantidad, minutos]} de los últimos ~75 días de esa persona.
@@ -520,10 +556,11 @@
     $('calTitulo').textContent = MESES_LARGO[calMes].toUpperCase() + ' ' + calAnio;
     if (calMapaNombre === S.nombre) { pintarCalendario(); return; }
     $('calGrid').innerHTML = ''; $('calNota').textContent = 'Cargando…'; $('calResumen').style.display = 'none';
+    var nombre = S.nombre;
     google.script.run
-      .withSuccessHandler(function (r) { guardarMH(S.nombre, r); pintarCalendario(); })
-      .withFailureHandler(function (e) { $('calNota').textContent = limpiarErr(e); })
-      .consultarServicios(S.nombre, [], mesStr(calAnio, calMes));
+      .withSuccessHandler(function (r) { if (S.nombre !== nombre) return; guardarMH(nombre, r); pintarCalendario(); })
+      .withFailureHandler(function (e) { if (S.nombre !== nombre) return; $('calNota').textContent = limpiarErr(e); })
+      .consultarServicios(nombre, [], mesStr(calAnio, calMes));
   }
 
   function pintarCalendario() {
