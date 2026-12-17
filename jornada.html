@@ -17,7 +17,7 @@
   .q { font-weight:700; font-size:16px; letter-spacing:.4px; margin-bottom:12px; display:flex; gap:10px; align-items:center; }
   .q::before { content:''; width:5px; height:20px; border-radius:3px; background:var(--gold); }
   .note { color:var(--muted); font-weight:400; font-size:14px; }
-  select, input[type=text], input[type=time], textarea { width:100%; min-height:54px; padding:12px; font-size:17px; border:1.5px solid var(--line); border-radius:10px; background:#fff; font-family:inherit; }
+  select, input[type=text], input[type=time], input[type=date], textarea { width:100%; min-height:54px; padding:12px; font-size:17px; border:1.5px solid var(--line); border-radius:10px; background:#fff; font-family:inherit; }
   textarea { min-height:90px; resize:vertical; }
   select:focus, input:focus, textarea:focus { outline:3px solid rgba(201,162,39,.45); border-color:var(--gold); }
   .seg { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
@@ -131,7 +131,15 @@
         <div style="margin-top:12px" id="detalle"></div>
       </div>
       <div class="card" id="cardManual" style="display:none">
-        <div class="q">HORA REAL DE SALIDA <span class="note">Se te pasó finalizar. ¿A qué hora terminaste?</span></div>
+        <div class="q">JORNADA MUY LARGA</div>
+        <div id="bloqueConfirmar">
+          <div class="note" style="margin-bottom:10px">Si de verdad trabajaste todo ese tiempo, confírmalo. Se guardará un registro por cada día.</div>
+          <button type="button" class="btn small" id="btnConfirmarLargo" style="background:#111;color:var(--gold2);border-color:#111">✓ Sí, es correcto: registrar todo</button>
+          <div class="note" style="margin:16px 0 8px">Si se te olvidó finalizar, indica cuándo terminaste y pulsa «Finalizar jornada»:</div>
+        </div>
+        <div class="note" style="margin-bottom:4px">Fecha de salida</div>
+        <input type="date" id="salidaFecha">
+        <div class="note" style="margin:10px 0 4px">Hora de salida</div>
         <input type="time" id="salidaManual">
       </div>
       <div class="card">
@@ -271,7 +279,7 @@
       '<div class="r"><span>Evento</span><b>' + esc(j.evento) + '</b></div>' +
       '<div class="r"><span>Servicio</span><b>' + esc(j.servicio) + '</b></div>' +
       '<div class="r"><span>Cargo</span><b>' + esc(j.cargo || 'Sin cargo') + '</b></div>';
-    $('cardManual').style.display = 'none'; $('salidaManual').value = ''; $('obs').value = '';
+    $('cardManual').style.display = 'none'; $('salidaManual').value = ''; $('salidaFecha').value = ''; $('obs').value = '';
     panel('panelActiva');
     function pintar() {
       var s = Math.max(0, Math.floor((Date.now() + S.off - j.ms) / 1000));
@@ -315,9 +323,11 @@
         procesandoCola = false;
         var c = leerCola(); c.shift(); guardarCola(c);
         if (op.kind === 'finalizar') {
-          panel('ok');
+          msg(''); panel('ok');
           $('okTit').textContent = r.yaCerrada ? 'La jornada ya estaba finalizada' : '¡Jornada registrada!';
-          $('okTxt').textContent = r.yaCerrada ? '' : r.fecha + ' · ' + r.entrada + ' a ' + r.salida + ' · ' + r.horas + ' h en total';
+          $('okTxt').textContent = r.yaCerrada ? '' : (r.dias > 1
+            ? 'Del ' + r.fecha + ' ' + r.entrada + ' al ' + r.fechaFin + ' ' + r.salida + ' · ' + r.horas + ' h en total · guardado en ' + r.dias + ' registros (uno por día)'
+            : r.fecha + ' · ' + r.entrada + ' a ' + r.salida + ' · ' + r.horas + ' h en total');
           S.jor = null; S.servicio = ''; S.cargo = '';
           calMapaNombre = null; // el calendario se vuelve a pedir: hoy ya tiene un registro nuevo
           colaMsg(''); botonesAccion(false);
@@ -339,7 +349,7 @@
           // así que no hace falta resincronizar el estado; solo se muestra el aviso.
           var c2 = leerCola(); c2.shift(); guardarCola(c2);
           colaMsg(''); botonesAccion(false);
-          if (op.kind === 'finalizar' && /^EXCEDIDA/.test(t)) { $('cardManual').style.display = 'block'; msg(t.replace(/^EXCEDIDA:\s*/, '')); }
+          if (op.kind === 'finalizar' && /^EXCEDIDA/.test(t)) { mostrarManual(t); msg(t.replace(/^EXCEDIDA:\s*/, '')); }
           else msg(t);
           procesarCola();
         }
@@ -368,13 +378,33 @@
   };
 
   /* ---------- FINALIZAR ---------- */
+  // Jornada de más de 24 h (o más de 14 días): se ofrece confirmar o indicar la salida real.
+  // Si el servidor dice que es demasiado larga para confirmarla, solo queda indicar la salida.
+  function mostrarManual(t) {
+    $('cardManual').style.display = 'block';
+    $('bloqueConfirmar').style.display = /m[aá]s de \d+ d[ií]as/.test(t) ? 'none' : 'block';
+    if (!$('salidaFecha').value) {
+      var d = new Date(Date.now() + (S.off || 0));
+      $('salidaFecha').value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    }
+    $('cardManual').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  $('btnConfirmarLargo').onclick = function () {
+    var h = S.jor ? Math.floor((Date.now() + (S.off || 0) - S.jor.ms) / 3600000) : 0;
+    if (!window.confirm('¿Confirmas que trabajaste ' + (h ? 'unas ' + h + ' horas seguidas' : 'todo ese tiempo') + '?')) return;
+    encolar('finalizar', 'finalizarJornada', { nombre: S.nombre, observaciones: $('obs').value.trim(), confirmar: true });
+  };
+
   $('btnFinalizar').onclick = function () {
-    if (!window.confirm('¿Finalizar tu jornada ahora?')) return;
     var p = { nombre: S.nombre, observaciones: $('obs').value.trim() };
     if ($('cardManual').style.display !== 'none') {
+      if (!$('salidaFecha').value) return msg('Indica la fecha real de salida.');
       if (!$('salidaManual').value) return msg('Indica la hora real de salida.');
-      p.salida = $('salidaManual').value;
+      p.salidaFecha = $('salidaFecha').value;
+      p.salida = $('salidaManual').value.slice(0, 5);
     }
+    if (!window.confirm('¿Finalizar tu jornada ahora?')) return;
     encolar('finalizar', 'finalizarJornada', p);
   };
 

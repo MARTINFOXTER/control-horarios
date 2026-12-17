@@ -171,7 +171,7 @@
     </div>
 
     <div class="card" id="cardTurnos">
-      <div class="q req">DÍAS Y HORARIOS <span class="note">Formato 24 horas. Si trabajaste varios días, toca “Agregar otro día”. Si fue otro horario el mismo día, toca “Otro horario el mismo día”.</span></div>
+      <div class="q req">DÍAS Y HORARIOS <span class="note">Formato 24 horas. Si trabajaste varios días, toca “Agregar otro día”. Si fue otro horario el mismo día, toca “Otro horario el mismo día”. Si un turno pasa de 24 horas, regístralo en varios días cortando a las 00:00.</span></div>
       <div id="turnos"></div>
       <button type="button" class="btn add" id="addDia">+ Agregar otro día</button>
       <button type="button" class="btn add" id="addMismoDia" style="margin-top:8px">+ Otro horario el mismo día</button>
@@ -327,7 +327,7 @@
     var c = calc(t);
     el.className = 'dur';
     if (!c) { el.textContent = ''; return; }
-    if (c.dur === 0) { el.className = 'dur bad'; el.textContent = 'La entrada y la salida son iguales.'; return; }
+    if (c.dur === 0) { el.className = 'dur bad'; el.textContent = 'La entrada y la salida son iguales. Si trabajaste 24 horas o más, regístralo en dos días: el primero hasta las 00:00 y el siguiente desde las 00:00.'; return; }
     var txt = fmtMin(c.dur) + (c.cruza ? ' · la salida es al día siguiente' : '');
     el.textContent = txt;
   }
@@ -468,7 +468,7 @@
       var dd = Math.round((new Date(t.fecha + 'T00:00:00') - new Date(hoy() + 'T00:00:00')) / 86400000);
       if (isNaN(dd) || dd < -400 || dd > 60) return error('Día ' + (i + 1) + ': la fecha no es válida (revisa el año).', 'cardTurnos'), false;
       if (!c) return error('Día ' + (i + 1) + ': elige hora y minutos de entrada y de salida.', 'cardTurnos'), false;
-      if (c.dur === 0) return error('Día ' + (i + 1) + ': la entrada y la salida son iguales.', 'cardTurnos'), false;
+      if (c.dur === 0) return error('Día ' + (i + 1) + ': la entrada y la salida son iguales. Si trabajaste 24 horas o más, regístralo en dos días: el primero hasta las 00:00 y el siguiente desde las 00:00.', 'cardTurnos'), false;
       ints.push({ a: c.ini, b: c.ini + c.dur, n: i + 1 });
     }
     for (var x = 0; x < ints.length; x++) for (var y = x + 1; y < ints.length; y++) {
