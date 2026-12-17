@@ -374,7 +374,7 @@
      reenviar "iniciar" dos veces solo confirma la misma jornada ya abierta, y "finalizar" dos
      veces solo confirma el mismo cierre ya hecho. */
   var QKEY = 'jl_jornada_cola_v1';
-  var REINT = /REINTENTAR|simult|too many|demasiad|timed out|tiempo de espera|unavailable|network|no se pudo conectar|ocupad|respuesta inv[aá]lida/i;
+  var REINT = /REINTENTAR|simult|too many|demasiad|timed out|tiempo de espera|Service invoked|server error|error del servidor|exceeded|unavailable|network|failed to fetch|no se pudo conectar|ocupad|respuesta inv[aá]lida/i;
   var procesandoCola = false, reintentoTimer = null;
 
   function leerCola() { try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch (e) { return []; } }
