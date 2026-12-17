@@ -329,7 +329,6 @@
     if (!c) { el.textContent = ''; return; }
     if (c.dur === 0) { el.className = 'dur bad'; el.textContent = 'La entrada y la salida son iguales.'; return; }
     var txt = fmtMin(c.dur) + (c.cruza ? ' · la salida es al día siguiente' : '');
-    if (c.dur > 16 * 60) { el.className = 'dur warn'; txt += ' · revisa, son muchas horas'; }
     el.textContent = txt;
   }
 
