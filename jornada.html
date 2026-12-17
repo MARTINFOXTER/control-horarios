@@ -111,7 +111,6 @@
           <input type="text" id="nombreBuscar" placeholder="Primero elige el tipo de servicio" autocomplete="off" autocapitalize="words" spellcheck="false" disabled>
           <ul class="lista" id="nombreLista"></ul>
         </div>
-        <div class="note" id="notaCambio" style="display:none; margin-top:8px"></div>
       </div>
     </div>
 
@@ -328,7 +327,6 @@
 
   function elegirNombre(v, silencioso) {
     S.nombre = v; $('nombreBuscar').value = v; $('nombreBuscar').classList.add('ok'); $('nombreLista').style.display = 'none';
-    $('notaCambio').style.display = 'none';
     try { localStorage.setItem(KEY, JSON.stringify({ tipo: S.tipo, nombre: v })); } catch (e) {}
     consultar();
   }
@@ -521,15 +519,11 @@
      (se queda el tipo FIJO/EVENTO elegido). Mientras se está enviando algo, el botón espera. */
   $('btnOtraPersona').onclick = function () {
     if (procesandoCola || leerCola().length) { msg('Espera un momento: se está enviando una acción. Cuando termine podrás ver otra persona.'); return; }
-    var antes = (S.jor && S.jor.nombre) || S.nombre;
     S.jor = null; S.servicio = ''; S.cargo = '';
     chips($('servicio'), L.servicios, 'servicio', false); chips($('cargo'), L.cargos, 'cargo', true);
     msg('');
     cargarTipo(S.tipo); // vacía el nombre y muestra el buscador (sin ninguna pantalla debajo)
     try { localStorage.setItem(KEY, JSON.stringify({ tipo: S.tipo, nombre: '' })); } catch (e) {}
-    var n = $('notaCambio');
-    n.textContent = 'La jornada de ' + antes + ' sigue en marcha. Para volver a verla, elige su nombre.';
-    n.style.display = 'block';
     window.scrollTo(0, 0);
   };
 
