@@ -244,6 +244,7 @@
 
 <script src="apps-script-api.js"></script>
 <script src="incidencias.js"></script>
+<script src="buscador-evento.js"></script>
 <script>
   var $ = function (id) { return document.getElementById(id); };
   var L = { fijos:[], personalEventos:[], eventosFijos:[], eventos:[], cargos:[], servicios:[] };
@@ -459,7 +460,7 @@
   function validar() {
     $('msg').classList.remove('show');
     if (!S.tipo) return error('Elige el tipo de servicio.', 'tipo'), false;
-    if (!$('evento').value) return error('Elige el nombre del evento.', 'evento'), false;
+    if (!$('evento').value) return error('Elige el evento: escribe y toca uno de la lista.', $('eventoBuscar') ? 'eventoBuscar' : 'evento'), false;
     if (!$('nombre').value) return error('Escribe tu nombre y toca tu nombre en la lista que aparece.', 'nombreBuscar'), false;
     var ints = [];
     for (var i = 0; i < S.turnos.length; i++) {
@@ -567,6 +568,13 @@
       S.turnos.forEach(function (t) { var k = calc(t); if (k && t.fecha.slice(0, 7) === mes) nuevosMes += k.dur; });
       h2 += '<div>Total horas del mes (' + MESES[+mes.slice(5, 7) - 1] + '): <b>' + fmtMin(minMes) + '</b>' +
             (nuevosMes > 0 ? ' · con este envío: <b>' + fmtMin(minMes + nuevosMes) + '</b>' : '') + '</div>';
+      var con = res && typeof res.contrato === 'number' && res.contrato > 0 ? Math.round(res.contrato * 60) : 0;
+      if (con) {
+        var totMes = minMes + nuevosMes;
+        h2 += '<div>Horas de contrato: <b>' + fmtMin(con) + '</b> · ' + (totMes > con
+          ? 'horas extra: <b style="color:#c0611b">+' + fmtMin(totMes - con) + '</b>'
+          : 'te quedan: <b>' + fmtMin(con - totMes) + '</b>') + '</div>';
+      }
       el.innerHTML = h2;
     }
     if (PRE && PRE.nombre === p.nombre) {

@@ -70,6 +70,13 @@
   .done { text-align:center; padding:30px 16px; }
   .done .check { width:80px; height:80px; margin:0 auto 12px; border-radius:50%; background:#111; color:var(--gold2); font-size:44px; line-height:80px; }
   .center { text-align:center; padding:40px 0; color:var(--muted); }
+  .mh .mhFila { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:6px 0; font-size:16px; }
+  .mh .mhFila span { color:var(--muted); } .mh .mhFila b { font-size:18px; }
+  .mh .mhGrande b { font-size:24px; }
+  .mhBar { height:12px; background:#efe8d2; border-radius:8px; overflow:hidden; margin:8px 0 6px; }
+  .mhBar i { display:block; height:100%; background:linear-gradient(90deg,#c9a227,#e8cd6a); border-radius:8px; }
+  .mhBar.extra i { background:linear-gradient(90deg,#c9a227,#d9822b); }
+  .mhOk { color:var(--ok); } .mhExtra { color:#c0611b; }
   .link { background:none; border:0; color:var(--muted); text-decoration:underline; font-size:14px; padding:12px; cursor:pointer; width:100%; }
   a.back { display:block; text-align:center; font-size:13px; color:#9b9378; margin-top:20px; }
 </style>
@@ -104,6 +111,12 @@
     </div>
 
     <div id="consultando" class="center" style="display:none">Consultando tu jornada…</div>
+
+    <!-- Mis horas del mes (se ve al iniciar y durante la jornada) -->
+    <div class="card mh" id="misHoras" style="display:none">
+      <div class="q" id="misHorasTit">MIS HORAS DE ESTE MES</div>
+      <div id="misHorasCuerpo"></div>
+    </div>
 
     <!-- Aún no ha iniciado -->
     <div id="panelInicio" style="display:none">
@@ -174,6 +187,7 @@
         <div class="note" style="margin-top:8px; text-align:center;">Toca un día trabajado para ver el horario.</div>
         <div class="note" id="calNota" style="margin-top:6px; text-align:center;"></div>
       </div>
+      <div class="card mh" id="calResumen" style="display:none"></div>
       <div class="card" id="calDetalle" style="display:none">
         <div class="q" id="calDetalleFecha">—</div>
         <div id="calDetalleLista"></div>
@@ -188,6 +202,7 @@
 
 <script src="apps-script-api.js"></script>
 <script src="incidencias.js"></script>
+<script src="buscador-evento.js"></script>
 <script>
   var $ = function (id) { return document.getElementById(id); };
   var KEY = 'jl_jornada_usuario';
@@ -206,6 +221,66 @@
     ['consultando', 'panelInicio', 'panelActiva', 'ok', 'panelCalendario'].forEach(function (p) { $(p).style.display = (p === cual ? 'block' : 'none'); });
     $('quien').style.display = (cual === 'ok' || cual === 'panelActiva' || cual === 'panelCalendario') ? 'none' : 'block';
     if (cual !== 'panelActiva' && tick) { clearInterval(tick); tick = null; }
+    S.panel = cual;
+    pintarMisHoras();
+  }
+
+  /* ---------- Mis horas del mes y horas de contrato ----------
+     consultarServicios() devuelve el mapa de días trabajados y "contrato" (horas al mes de la hoja
+     HORAS CONTRATO, null si no tiene). Lo comparten esta tarjeta y el calendario. */
+  var MH = { nombre: null, mapa: {}, contrato: null, pidiendo: null };
+  function ahoraSrv() { return Date.now() + (S.off || 0); }
+  function ymDe(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1); }
+  function minutosMes(mapa, ym) {
+    var t = 0;
+    for (var k in mapa) if (Object.prototype.hasOwnProperty.call(mapa, k) && k.slice(0, 7) === ym) t += (+mapa[k][1] || 0);
+    return t;
+  }
+  function fmtHM(min) {
+    min = Math.max(0, Math.round(min));
+    var h = Math.floor(min / 60), m = min % 60;
+    return h + ' h' + (m ? ' ' + pad(m) + ' min' : '');
+  }
+  function htmlHoras(min, contrato, etiqueta, extraTxt, cerrado) {
+    var h = '<div class="mhFila mhGrande"><span>' + esc(etiqueta) + '</span><b>' + fmtHM(min) + '</b></div>';
+    if (extraTxt) h += '<div class="note">' + esc(extraTxt) + '</div>';
+    if (contrato) {
+      var cm = Math.round(contrato * 60), pasa = min > cm;
+      h += '<div class="mhBar' + (pasa ? ' extra' : '') + '"><i style="width:' + Math.min(100, cm ? min / cm * 100 : 0).toFixed(1) + '%"></i></div>';
+      h += '<div class="mhFila"><span>Horas de contrato</span><b>' + fmtHM(cm) + '</b></div>';
+      h += pasa ? '<div class="mhFila"><span>Horas extra</span><b class="mhExtra">+ ' + fmtHM(min - cm) + '</b></div>'
+                : '<div class="mhFila"><span>' + (cerrado ? 'Faltaron para el contrato' : 'Te quedan') + '</span><b class="mhOk">' + fmtHM(cm - min) + '</b></div>';
+    } else {
+      h += '<div class="note" style="margin-top:4px">Personal eventual: se cuentan las horas que trabajas (sin horas asignadas al mes).</div>';
+    }
+    return h;
+  }
+  function pintarMisHoras() {
+    var card = $('misHoras'); if (!card || !MH) return;
+    var ver = (S.panel === 'panelInicio' || S.panel === 'panelActiva') && MH.nombre && MH.nombre === S.nombre;
+    card.style.display = ver ? 'block' : 'none';
+    if (!ver) return;
+    var ahora = new Date(ahoraSrv()), ym = ymDe(ahora);
+    var min = minutosMes(MH.mapa, ym), extra = '';
+    if (S.panel === 'panelActiva' && S.jor && S.jor.ms) {
+      var enCurso = Math.max(0, Math.floor((ahoraSrv() - S.jor.ms) / 60000));
+      if (ymDe(new Date(S.jor.ms)) === ym) { min += enCurso; if (enCurso >= 1) extra = 'Incluye ' + fmtHM(enCurso) + ' de la jornada en curso.'; }
+    }
+    $('misHorasTit').textContent = 'MIS HORAS DE ' + MESES_LARGO[ahora.getMonth()].toUpperCase();
+    $('misHorasCuerpo').innerHTML = htmlHoras(min, MH.contrato, 'Llevas', extra);
+  }
+  function guardarMH(nombre, r) {
+    MH = { nombre: nombre, mapa: (r && r.mapa) || {}, contrato: (r && typeof r.contrato === 'number' && r.contrato > 0) ? r.contrato : null, pidiendo: null };
+    calMapaNombre = nombre; calMapa = MH.mapa;
+  }
+  function cargarMisHoras() {
+    var nombre = S.nombre;
+    if (!nombre || MH.nombre === nombre || MH.pidiendo === nombre) { pintarMisHoras(); return; }
+    MH.pidiendo = nombre;
+    google.script.run
+      .withSuccessHandler(function (r) { if (S.nombre !== nombre) return; guardarMH(nombre, r); pintarMisHoras(); })
+      .withFailureHandler(function () { if (MH.pidiendo === nombre) MH.pidiendo = null; })
+      .consultarServicios(nombre, [], ymDe(new Date(ahoraSrv())));
   }
 
   function chips(cont, items, key, quitable) {
@@ -270,6 +345,7 @@
 
   function mostrar(r) {
     S.off = (r.ahora || Date.now()) - Date.now();   // diferencia reloj servidor - celular
+    cargarMisHoras();
     if (!r.abierta) { S.jor = null; panel('panelInicio'); return; }
     var j = r.jornada; S.jor = j;
     $('iniHora').textContent = j.inicioTxt;
@@ -284,6 +360,7 @@
     function pintar() {
       var s = Math.max(0, Math.floor((Date.now() + S.off - j.ms) / 1000));
       $('timer').textContent = pad(Math.floor(s / 3600)) + ':' + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60);
+      if (s % 30 === 0) pintarMisHoras();
     }
     pintar(); tick = setInterval(pintar, 1000);
   }
@@ -330,6 +407,7 @@
             : r.fecha + ' · ' + r.entrada + ' a ' + r.salida + ' · ' + r.horas + ' h en total');
           S.jor = null; S.servicio = ''; S.cargo = '';
           calMapaNombre = null; // el calendario se vuelve a pedir: hoy ya tiene un registro nuevo
+          MH.nombre = null;     // y las horas del mes también
           colaMsg(''); botonesAccion(false);
         } else {
           colaMsg(''); botonesAccion(false); consultar();
@@ -372,7 +450,7 @@
   /* ---------- INICIAR ---------- */
   $('btnIniciar').onclick = function () {
     if (!S.nombre) return msg('Elige tu nombre.');
-    if (!$('evento').value) return msg('Elige el evento o lugar.');
+    if (!$('evento').value) return msg('Elige el evento o lugar: escribe y toca uno de la lista.');
     if (!S.servicio) return msg('Elige el servicio que vas a realizar.');
     encolar('iniciar', 'iniciarJornada', { tipo: S.tipo, nombre: S.nombre, evento: $('evento').value, servicio: S.servicio, cargo: S.cargo });
   };
@@ -441,9 +519,9 @@
   function cargarCalendario() {
     $('calTitulo').textContent = MESES_LARGO[calMes].toUpperCase() + ' ' + calAnio;
     if (calMapaNombre === S.nombre) { pintarCalendario(); return; }
-    $('calGrid').innerHTML = ''; $('calNota').textContent = 'Cargando…';
+    $('calGrid').innerHTML = ''; $('calNota').textContent = 'Cargando…'; $('calResumen').style.display = 'none';
     google.script.run
-      .withSuccessHandler(function (r) { calMapaNombre = S.nombre; calMapa = r.mapa || {}; pintarCalendario(); })
+      .withSuccessHandler(function (r) { guardarMH(S.nombre, r); pintarCalendario(); })
       .withFailureHandler(function (e) { $('calNota').textContent = limpiarErr(e); })
       .consultarServicios(S.nombre, [], mesStr(calAnio, calMes));
   }
@@ -470,6 +548,11 @@
     $('calPrev').disabled = !(new Date(calAnio, calMes, 1) > limite);
     $('calNext').disabled = esMesActual || calAnio > hoy.getFullYear() || (calAnio === hoy.getFullYear() && calMes > hoy.getMonth());
     $('calNota').textContent = '';
+    var ym = mesStr(calAnio, calMes), minCal = minutosMes(calMapa, ym);
+    var contratoCal = MH.nombre === S.nombre ? MH.contrato : null;
+    $('calResumen').innerHTML = '<div class="q">HORAS DE ' + MESES_LARGO[calMes].toUpperCase() + ' ' + calAnio + '</div>' +
+      htmlHoras(minCal, contratoCal, esMesActual ? 'Llevas' : 'Trabajaste', '', !esMesActual);
+    $('calResumen').style.display = 'block';
   }
 
   // Toca un día trabajado: muestra debajo el horario de ese día (entrada–salida, evento, servicio)
